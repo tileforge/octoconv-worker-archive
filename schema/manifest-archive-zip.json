@@ -1,0 +1,28 @@
+{
+  "capabilities": [
+    {
+      "id": "octoconv.archive.zip",
+      "version": 1,
+      "legacy": {"operation": "archive", "engine": "archive"},
+      "client_operation": "archive",
+      "inputs": [{"role": "source", "min": 1, "max": 32}],
+      "outputs": [{"role": "primary", "min": 1, "max": 1}],
+      "parameter_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["paths"],
+        "properties": {
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {"type": "string"}
+          }
+        }
+      },
+      "formats": [
+        {"from": "files", "to": "zip"}
+      ]
+    }
+  ]
+}
