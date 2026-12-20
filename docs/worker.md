@@ -27,6 +27,8 @@ Use the returned `job_id` to [check the job](https://github.com/tileforge/octoco
 
 ## Build a container
 
+Run the build from the root of the `octoconv-worker-archive` checkout.
+
 ```bash
 docker build -t octoconv-worker-archive .
 ```
@@ -35,7 +37,7 @@ The image runs as `nobody` and starts `/usr/local/bin/archive-worker`.
 
 ## Manual configuration
 
-Build the binary from this repository with Go 1.27.3 or later.
+Run the commands below from the `octoconv-worker-archive` root with Go 1.27.3 or later.
 Use one approved worker UUID and one matching manifest per process.
 Mount credentials read-only. The certificate's worker UUID must match
 the approved identity, and the manifest must match the approved bytes.
