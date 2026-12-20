@@ -4,7 +4,10 @@
 
 Standalone provisions `octoconv.archive.zip` version 1 automatically.
 For a separate instance, enable the remote role `archive` on the Core
-host and follow the enrollment guide to obtain a distinct certificate.
+host. Follow the [enrollment guide](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/REMOTE.md)
+with `octoconv worker token create --type archive` on the issuer. Use
+a separate invitation for each replica and verify the CA fingerprint.
+For the remote launcher use `remote ARCHIVE /usr/local/bin/archive-worker`.
 
 ## Pack two files
 
