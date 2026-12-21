@@ -20,7 +20,7 @@ key from [Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/sta
 API=http://127.0.0.1:8090
 read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
 printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
-  curl -fsS "$API/v1/jobs" -H @- \
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
   -F operation=archive -F target=zip \
   -F file=@invoice.yml -F file=@notes.xml
 ```

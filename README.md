@@ -56,6 +56,26 @@ See [setup and manual configuration](docs/worker.md) for the standalone
 binary and [remote enrollment](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/REMOTE.md) for another host. The remote
 role is `archive`. The worker speaks [Worker Protocol v2](https://github.com/tileforge/octoconv/blob/main/docs/WORKER-PROTOCOL.md).
 
+<details>
+<summary>Manual configuration outside Standalone</summary>
+
+A manifest is not approved merely by placing it on the worker. Register
+its exact bytes in Core. Standalone handles this step during setup.
+
+| Setting | Value |
+|---|---|
+| `ARCHIVE_PROTOCOL_CORE_URL` | Core's HTTPS worker endpoint |
+| `ARCHIVE_PROTOCOL_WORKER_ID` | Registered worker UUID |
+| `ARCHIVE_PROTOCOL_CLIENT_CERT` | Client certificate file |
+| `ARCHIVE_PROTOCOL_CLIENT_KEY` | Private key file |
+| `ARCHIVE_PROTOCOL_CLIENT_CA` | Installation CA certificate file |
+| `ARCHIVE_PROTOCOL_MANIFEST_PATH` | Approved ZIP manifest file |
+
+Leave `ARCHIVE_WORKER_CONCURRENCY` unset or set it to `1`. The process
+refuses to start if `DATABASE_URL` or `REDIS_ADDR` is set.
+
+</details>
+
 ## Development
 
 Run from the repository root with Go 1.27.3 or later.
