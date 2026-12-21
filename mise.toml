@@ -1,0 +1,21 @@
+[tools]
+go = "1.27.5"
+
+[tasks.build]
+description = "Build the archive worker into bin/"
+run = "go build -o ./bin/ ./cmd/..."
+
+[tasks.lint]
+description = "Run Go vet"
+sources = ["go.mod", "go.sum", "**/*.go", "mise.toml"]
+run = "go vet ./..."
+
+[tasks.test]
+description = "Run the worker test suite"
+sources = ["go.mod", "go.sum", "cmd/**/*", "internal/**/*", "schema/**/*", "mise.toml"]
+run = "go test ./..."
+
+[tasks."lint:large-files"]
+description = "Check staged files for more than 100 added lines"
+sources = [".git/index"]
+run = '''git diff --cached --numstat --diff-filter=ACMR | awk -F '\t' '$1 ~ /^[0-9]+$/ && $1 > 100 { print $3 ": " $1 " staged additions"; bad=1 } END { exit bad }' '''
