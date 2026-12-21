@@ -12,7 +12,7 @@ run = "go vet ./..."
 
 [tasks.test]
 description = "Run the worker test suite"
-sources = ["go.mod", "go.sum", "cmd/**/*", "internal/**/*", "schema/**/*", "mise.toml"]
+sources = ["go.mod", "go.sum", "cmd/**/*", "internal/**/*", "schema/**/*", "Dockerfile", "README.md", "mise.toml"]
 run = "go test ./..."
 
 [tasks."lint:large-files"]
