@@ -7,15 +7,18 @@ run = "go build -o ./bin/ ./cmd/..."
 
 [tasks.lint]
 description = "Run Go vet"
-sources = ["go.mod", "go.sum", "**/*.go", "mise.toml"]
+# Let Go track target and build-flag changes across calls.
 run = "go vet ./..."
 
+# External tools and services can change between runs.
 [tasks.test]
 description = "Run the worker test suite"
-sources = ["go.mod", "go.sum", "cmd/**/*", "internal/**/*", "schema/**/*", "Dockerfile", "README.md", "mise.toml"]
-run = "go test ./..."
+run = "go test -count=1 ./..."
 
 [tasks."lint:large-files"]
 description = "Check staged files for more than 100 added lines"
-sources = [".git/index"]
-run = '''git diff --cached --numstat --diff-filter=ACMR | awk -F '\t' '$1 ~ /^[0-9]+$/ && $1 > 100 { print $3 ": " $1 " staged additions"; bad=1 } END { exit bad }' '''
+# Linked worktrees keep their index outside .git. Always read the staged diff.
+run = '''
+changes=$(git diff --cached --numstat --diff-filter=ACMR) || exit 1
+printf '%s\n' "$changes" | awk -F '\t' '$1 ~ /^[0-9]+$/ && $1 > 100 { print $3 ": " $1 " staged additions"; bad=1 } END { exit bad }'
+'''
