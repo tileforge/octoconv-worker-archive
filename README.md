@@ -1,7 +1,7 @@
-# OctoConv archive worker
+# 🐙 OctoConv Archive Worker
 
-Pack uploaded files into one ZIP, or unpack one ZIP into its member files.
-This process speaks Worker Protocol v2 and does not convert file bytes.
+Pack up to 32 files into a ZIP archive. The worker stores the original
+bytes of each member and reports progress as the job runs.
 
 <p align="center">
   <picture>
@@ -11,65 +11,33 @@ This process speaks Worker Protocol v2 and does not convert file bytes.
   </picture>
 </p>
 
-[![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](go.mod)
+[Quick start](#quick-start) · [Limits](#limits) · [Worker setup](docs/worker.md) · [Manifest](schema/manifest-archive-zip.json)
 
-[OctoConv](https://github.com/tileforge/octoconv) ·
-[Worker Protocol](https://github.com/tileforge/octoconv/blob/main/docs/WORKER-PROTOCOL.md) ·
-[Manifest](schema/manifest-archive-zip.json)
+## Quick start
 
-## What it does
+The [Standalone installation](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) starts the archive worker by
+default. From the OctoConv Core checkout, run this on a disposable stack.
 
-| Assignment | Result |
+```bash
+cd deploy/standalone
+docker compose up -d
+bash smoke.sh
+```
+
+The script creates a temporary client, packs two text files, verifies
+both ZIP members and revokes the client key. The test job remains in history.
+
+## Archive operations
+
+| Task | Behavior |
 |---|---|
-| Pack | 1–32 uploaded files become one ZIP. Member bytes are stored as uploaded. |
-| Unpack | One ZIP becomes 1–32 member files. Encrypted, symlink, and hostile names are refused. |
+| Pack uploaded files | `POST /v1/jobs` with `operation=archive` and `target=zip` produces `out.zip` |
+| Extract members | The worker accepts an extraction assignment with one ZIP and up to 32 output files |
+| Download previous results | `POST /v1/jobs/archive` streams completed results directly from Core |
 
-A client job uses `operation=archive` and `target=zip`. The stored result name is `out.zip`.
-`POST /v1/jobs/archive` is a different core route: it streams finished job results and does not start this worker.
-
-Capability `octoconv.archive.zip` version 1 lives in [`schema/manifest-archive-zip.json`](schema/manifest-archive-zip.json).
-The published manifest is not approved. This process does not insert a `worker_identities` row and does not add a Helm object.
-
-## How a pack runs
-
-1. The worker dials the core over TLS 1.3 with a client certificate.
-2. It downloads each source, checks the member path, and posts input-byte progress.
-3. It writes one ZIP with `zip.Store` and uploads `out.zip`.
-
-While the job is active, `progress_pct` is the share of verified source bytes, capped at 99.
-The core sets 100 when the job is done. There is no file-count or ETA field.
-
-## Run
-
-You need **Go 1.27.3+** and an OctoConv core that already holds the approved manifest.
-
-```bash
-go build -o archive-worker ./cmd/archive-worker
-```
-
-Set all six protocol variables. `ARCHIVE_PROTOCOL_CORE_URL` must be an absolute `https` URL.
-The certificate, key, CA, and manifest paths must be regular files.
-
-```bash
-export ARCHIVE_PROTOCOL_CORE_URL='https://workers.example:8443'
-export ARCHIVE_PROTOCOL_CLIENT_CERT=/path/to/worker.crt
-export ARCHIVE_PROTOCOL_CLIENT_KEY=/path/to/worker.key
-export ARCHIVE_PROTOCOL_CLIENT_CA=/path/to/ca.crt
-export ARCHIVE_PROTOCOL_WORKER_ID='<worker-uuid>'
-export ARCHIVE_PROTOCOL_MANIFEST_PATH=schema/manifest-archive-zip.json
-./archive-worker
-```
-
-The process refuses to start when `DATABASE_URL` or `REDIS_ADDR` is set.
-`ARCHIVE_WORKER_CONCURRENCY` must be unset or `1`. Hello and pull advertise one slot, and one assignment runs at a time.
-
-Docker:
-
-```bash
-docker build -t octoconv-worker-archive .
-```
-
-The image runs as `nobody` and starts `/usr/local/bin/archive-worker`.
+The packing path uses `zip.Store`. Progress tracks verified input bytes
+up to 99%. Core sets 100% when it marks the job done. Extraction rejects
+encrypted entries, symlinks and unsafe member paths.
 
 ## Limits
 
@@ -82,8 +50,38 @@ The image runs as `nobody` and starts `/usr/local/bin/archive-worker`.
 
 Member paths must be relative, unique, and free of `..`, backslashes, and drive prefixes.
 
+## Run a worker
+
+See [setup and manual configuration](docs/worker.md) for the standalone
+binary and [remote enrollment](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/REMOTE.md) for another host. The remote
+role is `archive`. The worker speaks [Worker Protocol v2](https://github.com/tileforge/octoconv/blob/main/docs/WORKER-PROTOCOL.md).
+
+<details>
+<summary>Manual configuration outside Standalone</summary>
+
+A manifest is not approved merely by placing it on the worker. Register
+its exact bytes in Core. Standalone handles this step during setup.
+
+| Setting | Value |
+|---|---|
+| `ARCHIVE_PROTOCOL_CORE_URL` | Core's HTTPS worker endpoint |
+| `ARCHIVE_PROTOCOL_WORKER_ID` | Registered worker UUID |
+| `ARCHIVE_PROTOCOL_CLIENT_CERT` | Client certificate file |
+| `ARCHIVE_PROTOCOL_CLIENT_KEY` | Private key file |
+| `ARCHIVE_PROTOCOL_CLIENT_CA` | Installation CA certificate file |
+| `ARCHIVE_PROTOCOL_MANIFEST_PATH` | Approved ZIP manifest file |
+
+Leave `ARCHIVE_WORKER_CONCURRENCY` unset or set it to `1`. The process
+refuses to start if `DATABASE_URL` or `REDIS_ADDR` is set.
+
+</details>
+
 ## Development
 
+Run from the repository root with Go 1.27.3 or later.
+
 ```bash
+go build ./...
+go vet ./...
 go test ./...
 ```
