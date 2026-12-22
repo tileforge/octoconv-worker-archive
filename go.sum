@@ -1,4 +1,4 @@
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
-github.com/tileforge/octoconv/workertelemetry v0.0.0-20261222045140-44278835fc84 h1:8z9NULjaXNZKJSHwG23oePbhwjuK93HG96NWYYC1VOg=
-github.com/tileforge/octoconv/workertelemetry v0.0.0-20261222045140-44278835fc84/go.mod h1:L8++QAcLY0xxocU3CsAOgAD/nZAVk+L0lV6jU0Kx9wo=
+github.com/tileforge/octoconv/workertelemetry v0.0.0-20261222050813-dfe8c86d5aa6 h1:aKmQl8WxqTa1WdbgmvGYIXs4l2df2ofZwZQRoN3f4Oo=
+github.com/tileforge/octoconv/workertelemetry v0.0.0-20261222050813-dfe8c86d5aa6/go.mod h1:L8++QAcLY0xxocU3CsAOgAD/nZAVk+L0lV6jU0Kx9wo=
