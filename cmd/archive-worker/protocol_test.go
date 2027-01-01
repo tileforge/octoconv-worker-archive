@@ -985,7 +985,7 @@ func TestProtocol_ExtractionUnpacksBeforePaths(t *testing.T) {
 		0x00, 0x00, 0x00, 0x64,
 		0x00, 0x00, 0x00, 0x64,
 	}
-	blob := extractionMemberZip(t, png)
+	blob := extractionMemberZip(t, "docs/photo.png", png)
 	var mu sync.Mutex
 	var hits []recorded
 	c := protocolTestClient(t, recordHandler(t, &mu, &hits, map[string][]byte{
@@ -995,7 +995,8 @@ func TestProtocol_ExtractionUnpacksBeforePaths(t *testing.T) {
 	c.leaseSeconds = 30
 	c.sessionToken = "token"
 	asgn := archiveAssignment(c, "extract", nil, 1)
-	asgn.Parameters = []byte(`{"archive_extraction":{"phase":"unpack"}}`)
+	asgn.Inputs[0].Format = "zip"
+	asgn.Parameters = []byte(imageUnpack)
 	asgn.Outputs = []fileLinkJSON{{
 		Role:    "primary",
 		Ordinal: 0,
@@ -1066,7 +1067,7 @@ func TestProtocol_ExtractionUnpacksBeforePaths(t *testing.T) {
 }
 
 func TestProtocol_ExtractionDocxContentType(t *testing.T) {
-	blob := extractionMemberZip(t, []byte("docx-bytes"))
+	blob := extractionMemberZip(t, "docs/report.docx", []byte("docx-bytes"))
 	var mu sync.Mutex
 	var hits []recorded
 	c := protocolTestClient(t, recordHandler(t, &mu, &hits, map[string][]byte{
@@ -1076,7 +1077,11 @@ func TestProtocol_ExtractionDocxContentType(t *testing.T) {
 	c.leaseSeconds = 30
 	c.sessionToken = "token"
 	asgn := archiveAssignment(c, "extract", nil, 1)
-	asgn.Parameters = []byte(`{"archive_extraction":{"phase":"unpack"}}`)
+	asgn.Inputs[0].Format = "zip"
+	asgn.Parameters = []byte(`{"archive_extraction":{
+		"phase":"unpack","pair_capability_id":"octoconv.convert.document","pair_capability_version":1,
+		"pair_engine":"document","source":"docx","target":"pdf","operation":"convert",
+		"opts":{},"entries":[{"name":"docs/report.docx"}],"next":0}}`)
 	asgn.Outputs = []fileLinkJSON{{
 		Role:    "primary",
 		Ordinal: 0,
@@ -1176,7 +1181,7 @@ func TestMemberContentType_CatalogSources(t *testing.T) {
 	}
 }
 
-func extractionMemberZip(t *testing.T, png []byte) []byte {
+func extractionMemberZip(t *testing.T, name string, body []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -1185,11 +1190,11 @@ func extractionMemberZip(t *testing.T, png []byte) []byte {
 	if _, err := zw.CreateHeader(dir); err != nil {
 		t.Fatal(err)
 	}
-	member, err := zw.Create("docs/photo.png")
+	member, err := zw.Create(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := member.Write(png); err != nil {
+	if _, err := member.Write(body); err != nil {
 		t.Fatal(err)
 	}
 	if err := zw.Close(); err != nil {
@@ -1221,7 +1226,8 @@ func TestProtocol_ExtractionFailDoesNotPut(t *testing.T) {
 	c.leaseSeconds = 30
 	c.sessionToken = "token"
 	asgn := archiveAssignment(c, "hostile", nil, 1)
-	asgn.Parameters = []byte(`{"archive_extraction":{"phase":"unpack"}}`)
+	asgn.Inputs[0].Format = "zip"
+	asgn.Parameters = []byte(imageUnpack)
 	asgn.Outputs = []fileLinkJSON{{
 		Role:    "primary",
 		Ordinal: 0,
@@ -1254,5 +1260,72 @@ func TestProtocol_ExtractionFailDoesNotPut(t *testing.T) {
 	}
 	if !sawFail {
 		t.Fatal("missing fail")
+	}
+}
+
+func TestProtocol_ExtractionOperations(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, member, contentType, params string
+	}{
+		{"render", "step", "docs/part.step", "model/step", `{"archive_extraction":{
+			"phase":"unpack","pair_capability_id":"octoconv.render.cad","pair_capability_version":3,
+			"pair_engine":"cad","source":"step","target":"png","operation":"render",
+			"opts":{"body_surfaces":[{"body":0,"material":"steel"}]},"entries":[{"name":"docs/part.step"}],"next":0}}`},
+		{"sanitize", "png", "docs/photo.png", "image/png", `{"archive_extraction":{
+			"phase":"unpack","pair_capability_id":"octoconv.sanitize.probe","pair_capability_version":1,
+			"pair_engine":"probe","source":"png","target":"png","operation":"sanitize",
+			"opts":{},"entries":[{"name":"docs/photo.png"}],"next":0}}`},
+		{"storyboard", "mp4", "docs/movie.mp4", "video/mp4", `{"archive_extraction":{
+			"phase":"unpack","pair_capability_id":"octoconv.storyboard.av","pair_capability_version":1,
+			"pair_engine":"av","source":"mp4","target":"webp","operation":"storyboard",
+			"opts":{"selection":"auto","timestamps":false},"entries":[{"name":"docs/movie.mp4"}],"next":0}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var hits []recorded
+			c := protocolTestClient(t, recordHandler(t, &mu, &hits, map[string][]byte{
+				"/objects/0": extractionMemberZip(t, tc.member, []byte("original")),
+			}))
+			asgn := archiveAssignment(c, tc.name, nil, 1)
+			asgn.Inputs[0].Format = "zip"
+			asgn.Outputs[0].Format = tc.source
+			asgn.Parameters = []byte(tc.params)
+			if err := c.runAssignment(t.Context(), asgn, controlJSON{}); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(hits) < 3 || !strings.HasSuffix(hits[len(hits)-1].path, "/complete") {
+				t.Fatalf("missing completion: %+v", hits)
+			}
+			if put := hits[len(hits)-2]; put.method != http.MethodPut || put.ctype != tc.contentType || string(put.body) != "original" {
+				t.Fatalf("unexpected upload: %+v", put)
+			}
+		})
+	}
+}
+
+func TestProtocol_ExtractionMismatchedMember(t *testing.T) {
+	var mu sync.Mutex
+	var hits []recorded
+	c := protocolTestClient(t, recordHandler(t, &mu, &hits, map[string][]byte{
+		"/objects/0": extractionMemberZip(t, "docs/other.png", []byte("unexpected")),
+	}))
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	asgn := archiveAssignment(c, "mismatch", nil, 1)
+	asgn.Inputs[0].Format = "zip"
+	asgn.Outputs[0].Format = "png"
+	asgn.Parameters = []byte(imageUnpack)
+	if err := c.runAssignment(t.Context(), asgn, controlJSON{}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(hits) != 2 || hits[0].method != http.MethodGet || hits[1].path != "/worker/v1/attempts/mismatch/fail" {
+		t.Fatalf("expected only GET and failure report, got %+v", hits)
+	}
+	var fail failJSON
+	if err := json.Unmarshal(hits[1].body, &fail); err != nil || fail.EngineCode != "engine_error" || fail.Message != "archive members do not match assignment" {
+		t.Fatalf("unexpected failure: %+v, %v", fail, err)
 	}
 }

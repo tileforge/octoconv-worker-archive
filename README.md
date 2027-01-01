@@ -70,8 +70,8 @@ The client and job remain in history.
 
 The public `archive` operation only packs files. If you upload a ZIP to
 this operation, the ZIP becomes a member of the new archive. Core handles
-extraction internally for supported `convert`, `render` and `sanitize` jobs
-with a ZIP input and an explicit `source` format.
+extraction internally for supported `convert`, `render`, `sanitize` and
+`storyboard` jobs with a ZIP input and an explicit `source` format.
 
 The total input limit is 100 MiB. If you omit `path`, Core stores each
 file at the ZIP root using its original filename.
@@ -79,12 +79,22 @@ file at the ZIP root using its original filename.
 | Task | Behavior |
 |---|---|
 | Pack uploaded files | `POST /v1/jobs` with `operation=archive` and `target=zip` produces `out.zip` |
-| Extract members | The worker accepts an extraction assignment with one ZIP and up to 32 output files |
+| Extract members (internal) | Core sends one ZIP and receives 1–32 primary outputs in the selected pair's source format |
 | Download previous results | `POST /v1/jobs/archive` streams completed results directly from Core |
 
 The packing path uses `zip.Store`. Progress tracks verified input bytes
 up to 99%. Core sets 100% when it marks the job done. Extraction rejects
 encrypted entries, symlinks and unsafe member paths.
+
+The public catalog lists only `files → zip` for `octoconv.archive.zip`.
+The [version 1 manifest](schema/manifest-archive-zip.json) covers two modes.
+Pack assignments use `paths`, one path per source ordinal, and produce
+one ZIP. Internal unpack assignments use `archive_extraction` with `phase`
+set to `unpack` and produce 1–32 files. Core schedules a separate assignment
+for each member and a final pack assignment for the results.
+
+Including the manifest in this repository does not grant approval. Core
+must approve the exact manifest bytes for each worker identity.
 
 ## Limits
 
