@@ -36,10 +36,14 @@ From the input directory, use Bash, curl and a
 [client key](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
 
 ```bash
-API=http://127.0.0.1:8090
+# Use curl 7.76 or later for --fail-with-body.
+# Use a trusted host. Before entering a key, check that Core owns the
+# loopback port with docker compose ps core in deploy/standalone.
+# Set API_PORT to the published port if it differs from 8090.
+API="http://127.0.0.1:${API_PORT:-8090}"
 read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
 printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
-  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
+  curl -q --noproxy 127.0.0.1 -sS --fail-with-body "$API/v1/jobs" -H @- \
   -F operation=archive -F target=zip \
   -F file=@a.txt -F file=@b.txt
 ```
@@ -49,7 +53,7 @@ Enter the `job_id` from the response to [check the job](https://github.com/tilef
 ```bash
 read -r -p 'Job ID ' JOB_ID
 printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
-  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs/$JOB_ID" -H @-
+  curl -q --noproxy 127.0.0.1 -sS --fail-with-body "$API/v1/jobs/$JOB_ID" -H @-
 ```
 
 Repeat the status request while the job is `queued` or `active`. If it
