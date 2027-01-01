@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -691,8 +693,10 @@ func (c *protocolClient) pull(ctx context.Context) (pullResponseJSON, error) {
 		return pullResponseJSON{}, err
 	}
 	var pull pullResponseJSON
-	if err := json.Unmarshal(raw, &pull); err != nil {
-		return pullResponseJSON{}, errors.New("pull")
+	// Reject ambiguous assignments (including duplicate parameters keys),
+	// while leaving room for Core to add fields outside the ZIP parameters.
+	if err := jsonv2.Unmarshal(raw, &pull); err != nil {
+		return pullResponseJSON{}, errors.New("invalid pull response")
 	}
 	if pull.Assignments == nil {
 		pull.Assignments = []assignmentJSON{}
@@ -707,12 +711,17 @@ func (c *protocolClient) runAssignment(ctx context.Context, asgn assignmentJSON,
 	if containsID(ctrl.CancelAttemptIDs, asgn.AttemptID) {
 		return c.postStopped(ctx, asgn, "cancel")
 	}
-	if extractionAssignment(asgn.Parameters) {
-		return c.runExtraction(ctx, asgn)
-	}
 	if asgn.AttemptID == "" || asgn.AttemptToken == "" {
 		return errors.New("assignment")
 	}
+	params, ok := asgn.archiveParameters()
+	if !ok {
+		return c.fail(ctx, asgn, "engine_error", "invalid archive parameters")
+	}
+	if params.unpack {
+		return c.runExtraction(ctx, asgn, params.names)
+	}
+	paths := params.names
 	out, ok := assignmentOutputs(asgn.Outputs)
 	if !ok {
 		return c.fail(ctx, asgn, "engine_error", "assignment")
@@ -728,10 +737,6 @@ func (c *protocolClient) runAssignment(ctx context.Context, asgn assignmentJSON,
 	}
 	if _, hrefErr := requireHTTPS(out.Href); hrefErr != nil {
 		return hrefErr
-	}
-	paths, pathErr := memberPaths(asgn.Parameters, len(sources))
-	if pathErr != nil {
-		return c.fail(ctx, asgn, "engine_error", "assignment")
 	}
 	deadline, deadlineErr := time.Parse(time.RFC3339Nano, asgn.AttemptDeadline)
 	if deadlineErr != nil {
@@ -1003,31 +1008,6 @@ func artifactFor(role string, ordinal int, format string, body []byte) artifactJ
 	}
 }
 
-func memberPaths(raw json.RawMessage, n int) ([]string, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if n < 1 || len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, errors.New("paths")
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	var doc struct {
-		Paths []string `json:"paths"`
-	}
-	if err := dec.Decode(&doc); err != nil {
-		return nil, err
-	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return nil, errors.New("paths")
-	}
-	if len(doc.Paths) != n {
-		return nil, errors.New("paths")
-	}
-	if err := zippack.Validate(doc.Paths); err != nil {
-		return nil, err
-	}
-	return doc.Paths, nil
-}
-
 func sourceLinks(links []fileLinkJSON) ([]fileLinkJSON, error) {
 	n := len(links)
 	if n == 0 || n > maxArchiveMembers {
@@ -1045,22 +1025,6 @@ func sourceLinks(links []fileLinkJSON) ([]fileLinkJSON, error) {
 		ordered[link.Ordinal] = link
 	}
 	return ordered, nil
-}
-
-func extractionAssignment(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return false
-	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &obj); err != nil {
-		return false
-	}
-	if _, ok := obj["paths"]; ok {
-		return false
-	}
-	_, ok := obj["archive_extraction"]
-	return ok
 }
 
 func extractionOutputs(links []fileLinkJSON) ([]fileLinkJSON, bool) {
@@ -1195,10 +1159,7 @@ func memberContentType(format string) string {
 	}
 }
 
-func (c *protocolClient) runExtraction(ctx context.Context, asgn assignmentJSON) (err error) {
-	if asgn.AttemptID == "" || asgn.AttemptToken == "" {
-		return errors.New("assignment")
-	}
+func (c *protocolClient) runExtraction(ctx context.Context, asgn assignmentJSON, expectedNames []string) (err error) {
 	outputs, ok := extractionOutputs(asgn.Outputs)
 	if !ok {
 		return c.fail(ctx, asgn, "engine_error", "assignment")
@@ -1273,17 +1234,17 @@ func (c *protocolClient) runExtraction(ctx context.Context, asgn assignmentJSON)
 		}
 		return c.fail(ctx, asgn, archiveEngineCode(getErr), safeMessage(getErr))
 	}
-	var mkErr error
-	dir, mkErr = os.MkdirTemp("", "octoconv-archive-")
-	if mkErr != nil {
-		return c.fail(ctx, asgn, archiveEngineCode(mkErr), safeMessage(mkErr))
-	}
 	names, members, unpackErr := zippack.Unpack(bytes.NewReader(payload), int64(len(payload)), archiveInputCeiling)
 	if unpackErr != nil {
 		return c.fail(ctx, asgn, archiveEngineCode(unpackErr), safeMessage(unpackErr))
 	}
-	if len(names) != len(outputs) || len(members) != len(outputs) {
-		return c.fail(ctx, asgn, "engine_error", "assignment")
+	if !slices.Equal(names, expectedNames) || len(members) != len(outputs) {
+		return c.fail(ctx, asgn, "engine_error", "archive members do not match assignment")
+	}
+	var mkErr error
+	dir, mkErr = os.MkdirTemp("", "octoconv-archive-")
+	if mkErr != nil {
+		return c.fail(ctx, asgn, archiveEngineCode(mkErr), safeMessage(mkErr))
 	}
 	for i, body := range members {
 		ordinalPath := filepath.Join(dir, strconv.Itoa(i))

@@ -11,23 +11,70 @@ bytes of each member and reports progress as the job runs.
   </picture>
 </p>
 
-[Quick start](#quick-start) · [Limits](#limits) · [Worker setup](docs/worker.md) · [Manifest](schema/manifest-archive-zip.json)
+[Quick start](#quick-start) · [Operations](#archive-operations) · [Limits](#limits) ·
+[Worker setup](docs/worker.md) · [Manifest](schema/manifest-archive-zip.json)
 
 ## Quick start
 
-The [Standalone installation](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) starts the archive worker by
-default. From the OctoConv Core checkout, run this on a disposable stack.
+From the root of a fresh [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, run
 
-```bash
-cd deploy/standalone
-docker compose up -d
-bash smoke.sh
+```sh
+./octoconv install
 ```
 
-The script creates a temporary client, packs two text files, verifies
-both ZIP members and revokes the client key. The test job remains in history.
+Standalone starts Archive by default. Existing installations can keep
+their current profiles.
+
+**Pack two files.** In an empty directory, create two small text files.
+
+```bash
+printf 'First\n' > a.txt
+printf 'Second\n' > b.txt
+```
+
+From the input directory, use Bash, curl and a
+[client key](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
+
+```bash
+# Use curl 7.76 or later for --fail-with-body.
+# Use a trusted host. Before entering a key, check that Core owns the
+# loopback port with docker compose ps core in deploy/standalone.
+# Set API_PORT to the published port if it differs from 8090.
+API="http://127.0.0.1:${API_PORT:-8090}"
+read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -sS --fail-with-body "$API/v1/jobs" -H @- \
+  -F operation=archive -F target=zip \
+  -F file=@a.txt -F file=@b.txt
+```
+
+Enter the `job_id` from the response to [check the job](https://github.com/tileforge/octoconv/blob/main/docs/API.md).
+
+```bash
+read -r -p 'Job ID ' JOB_ID
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -sS --fail-with-body "$API/v1/jobs/$JOB_ID" -H @-
+```
+
+Repeat the status request while the job is `queued` or `active`. If it
+fails, check `error_code`. When the status is `done`, open `download_url`
+to get `out.zip`. Both files retain their original names and contents.
+Verify signed downloads with the [installation CA](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access). Send the API key only to Core.
+
+On a disposable stack, run `bash smoke.sh` from `deploy/standalone` to
+test the full flow. The script creates a temporary client, packs two text
+files, downloads the ZIP, verifies both members and revokes the client key.
+The client and job remain in history.
 
 ## Archive operations
+
+The public `archive` operation only packs files. If you upload a ZIP to
+this operation, the ZIP becomes a member of the new archive. Core handles
+extraction internally for supported `convert`, `render`, `sanitize` and
+`storyboard` jobs with a ZIP input and an explicit `source` format.
+
+The total input limit is 100 MiB. If you omit `path`, Core stores each
+file at the ZIP root using its original filename.
 
 | Task | Behavior |
 |---|---|
@@ -40,13 +87,14 @@ up to 99%. Core sets 100% when it marks the job done. Extraction rejects
 encrypted entries, symlinks and unsafe member paths.
 
 The public catalog lists only `files → zip` for `octoconv.archive.zip`.
-Pack assignments use only `paths`, one path per source ordinal, and produce
-exactly one ZIP. Internal unpack assignments use `archive_extraction` with
-`phase` set to `unpack`. Core schedules a separate assignment for each
-member and a final pack assignment for the results.
+The [version 1 manifest](schema/manifest-archive-zip.json) covers two modes.
+Pack assignments use `paths`, one path per source ordinal, and produce
+one ZIP. Internal unpack assignments use `archive_extraction` with `phase`
+set to `unpack` and produce 1–32 files. Core schedules a separate assignment
+for each member and a final pack assignment for the results.
 
-The proposed [manifest](schema/manifest-archive-zip.json) covers both
-modes with a single 1–32 output range. It remains unapproved.
+Including the manifest in this repository does not grant approval. Core
+must approve the exact manifest bytes for each worker identity.
 
 ## Limits
 
@@ -114,3 +162,7 @@ go build ./...
 go vet ./...
 go test ./...
 ```
+
+## License
+
+This repository does not specify a project license.

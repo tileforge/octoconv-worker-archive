@@ -234,6 +234,16 @@ func assertArchiveManifest(t *testing.T, raw []byte) {
 	if err := json.Unmarshal(extraction.Properties["phase"], &phase); err != nil || phase.Const != "unpack" {
 		t.Fatalf("archive_extraction phase must be unpack, got %q (%v)", phase.Const, err)
 	}
+	var operation struct {
+		Enum []string `json:"enum"`
+	}
+	if err := json.Unmarshal(extraction.Properties["operation"], &operation); err != nil {
+		t.Fatalf("operation schema: %v", err)
+	}
+	slices.Sort(operation.Enum)
+	if !slices.Equal(operation.Enum, []string{"convert", "render", "sanitize", "storyboard"}) {
+		t.Fatalf("unexpected archive operations %v", operation.Enum)
+	}
 	var entries arraySchema
 	if err := json.Unmarshal(extraction.Properties["entries"], &entries); err != nil {
 		t.Fatalf("entries schema: %v", err)

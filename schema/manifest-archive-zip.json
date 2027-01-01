@@ -92,7 +92,8 @@
                     "enum": [
                       "convert",
                       "render",
-                      "sanitize"
+                      "sanitize",
+                      "storyboard"
                     ]
                   },
                   "opts": {
